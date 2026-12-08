@@ -80,9 +80,18 @@ body.menu #scrim{opacity:1;pointer-events:auto}
 .sand{position:absolute;left:0;right:0;bottom:0;height:9%;background:var(--sand)}
 .when{z-index:3;position:absolute;left:16px;top:4px;font-family:"Noto Serif TC",serif;font-weight:700;font-size:26px;color:var(--soft);opacity:.35;letter-spacing:1px;pointer-events:none}
 .legend{z-index:3;position:absolute;left:0;right:0;bottom:2px;display:flex;justify-content:center;gap:6px;flex-wrap:wrap;pointer-events:none}
-.legend span{display:flex;align-items:center;gap:3px;font-size:11px;color:var(--soft);background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);border:1px solid var(--glassline);
+.legend span,.legend button{display:flex;align-items:center;gap:3px;font-size:11px;color:var(--soft);background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);border:1px solid var(--glassline);
   border-radius:999px;padding:1px 8px 1px 5px}
 .legend svg{width:16px;height:12px}
+.legend button{pointer-events:auto;cursor:pointer;font-family:inherit;line-height:inherit;transition:transform .2s,background .2s,color .2s}
+.legend button:hover{transform:translateY(-1px);color:var(--ink)}
+.legend button.on{background:var(--accent);color:#fff;border-color:transparent}
+.legend button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#tree .lf{transition:transform .3s cubic-bezier(.3,1.7,.5,1)}
+#tree g:hover>.lf,#tree g.pk>.lf{transform:scale(1.5)}
+#tree g.pop>.lf{animation:lfpop .6s ease}
+@keyframes lfpop{0%{transform:scale(1.5) rotate(0)}25%{transform:scale(1.7) rotate(-14deg)}50%{transform:scale(1.6) rotate(10deg)}75%{transform:scale(1.55) rotate(-5deg)}100%{transform:scale(1.5) rotate(0)}}
+@media (prefers-reduced-motion:reduce){#tree .lf{transition:none}#tree g.pop>.lf{animation:none}}
 #peek{z-index:4;position:absolute;left:50%;bottom:30px;transform:translateX(-50%) translateY(8px);opacity:0;pointer-events:none;transition:all .25s;
   background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);border:1px solid var(--glassline);border-radius:14px;box-shadow:var(--shadow);padding:8px 14px;min-width:200px;max-width:88%;
   text-decoration:none;color:var(--ink);text-align:center;z-index:3}
@@ -406,23 +415,26 @@ function plant(list){
     used.add(best);it.slot=cand[best];
     it.g=el("g",{style:"cursor:pointer"},leafG);
     el("circle",{cx:flower?0:6,cy:0,r:flower?8:7,fill:"transparent"},it.g);
-    shape(it.category,it.g,k);
+    const lf=el("g",{class:"lf"},it.g);shape(it.category,lf,k);
     it.g.addEventListener("click",()=>peek(it));
   });
   /* 年度報告的花畫在最上層 */
   items.filter(it=>it.category==="年度報告").forEach(it=>leafG.appendChild(it.g));
   const lg=$("legend");lg.innerHTML="";
   ORDER.forEach(kind=>{const n=items.filter(it=>it.category===kind).length;if(!n)return;
-    const sp=document.createElement("span");sp.appendChild(legendIcon(kind));sp.appendChild(document.createTextNode(kind+" "+n));lg.appendChild(sp)});
+    const sp=document.createElement("button");sp.type="button";sp.dataset.k=kind;sp.title="只看"+kind;if(kind===cur)sp.className="on";sp.appendChild(legendIcon(kind));sp.appendChild(document.createTextNode(kind+" "+n));sp.onclick=()=>pickKind(kind);lg.appendChild(sp)});
   buildTimeline();buildGallery();buildMusic();
 }
 
 let peekT=0;
+let peeked=null;
 function peek(it){
+  if(peeked)peeked.g.classList.remove("pk");
+  peeked=it;it.g.classList.remove("pop");void it.g.getBoundingClientRect();it.g.classList.add("pk","pop");
   const pk=$("peek");pk.href="./#p"+encodeURIComponent(it.id);
   pk.querySelector("small").textContent=it.category+"・"+it.date;
   pk.querySelector("b").textContent=it.title;
-  pk.classList.add("show");clearTimeout(peekT);peekT=setTimeout(()=>pk.classList.remove("show"),4500);
+  pk.classList.add("show");clearTimeout(peekT);peekT=setTimeout(()=>{pk.classList.remove("show");if(peeked){peeked.g.classList.remove("pk");peeked=null}},4500);
 }
 
 function draw(p){
@@ -494,6 +506,13 @@ function renderCats(){
     b.onclick=()=>{cur=c;tag="";renderTags();renderCats();buildTimeline();openMenu(false);if(location.hash)location.hash="";scrollTo({top:0})};
     $("cats").appendChild(b);
   });
+  document.querySelectorAll("#legend button").forEach(b=>b.classList.toggle("on",b.dataset.k===cur));
+}
+function pickKind(kind){
+  cur=cur===kind?"全部":kind;tag="";q="";$("search").value="";
+  renderTags();renderCats();buildTimeline();
+  const t=$("tl").getBoundingClientRect().top+scrollY-$("top").offsetHeight-10;
+  if(scrollY>t)scrollTo({top:Math.max(0,t),behavior:"smooth"});
 }
 function renderTags(){
   const cnt={};posts.forEach(p=>tagsOf(p).forEach(t=>cnt[t]=(cnt[t]||0)+1));
@@ -602,7 +621,7 @@ function showMusic(){
 }
 function openMusic(){
   if($("home").style.display!=="none")lastY=scrollY;
-  try{history.pushState(null,"","#music");pushed++}catch(e){}
+  try{history.pushState({d:depth()+1},"","#music");pushed++}catch(e){}
   showMusic();
 }
 $("musicLink").onclick=e=>{e.preventDefault();openMenu(false);openMusic()};
@@ -634,7 +653,7 @@ function showGallery(){
 }
 function openGallery(){
   if($("home").style.display!=="none")lastY=scrollY;
-  try{history.pushState(null,"","#photos");pushed++}catch(e){}
+  try{history.pushState({d:depth()+1},"","#photos");pushed++}catch(e){}
   showGallery();
 }
 $("photosLink").onclick=e=>{e.preventDefault();openMenu(false);openGallery()};
@@ -652,10 +671,12 @@ function showAbout(){
 }
 function openAbout(){
   if($("home").style.display!=="none")lastY=scrollY;
-  try{history.pushState(null,"","#about");pushed++}catch(e){}
+  try{history.pushState({d:depth()+1},"","#about");pushed++}catch(e){}
   showAbout();
 }
 let lastY=0,pushed=0;
+/* 從時間軸往內走了幾層（文章、上一篇、下一篇…），存在瀏覽紀錄裡 */
+function depth(){return (history.state&&history.state.d)||0}
 function showHome(){
   const was=$("post").classList.contains("show")||$("gallery").classList.contains("show")||$("music").classList.contains("show");
   $("gallery").classList.remove("show");$("music").classList.remove("show");
@@ -675,7 +696,7 @@ function route(){
 /* 點文章：直接打開（預覽環境不支援網址切換時也能讀） */
 function openPost(id){
   if($("home").style.display!=="none")lastY=scrollY;
-  try{history.pushState(null,"","#p"+encodeURIComponent(id));pushed++}catch(e){}
+  try{history.pushState({d:depth()+1},"","#p"+encodeURIComponent(id));pushed++}catch(e){}
   showPost(id);
 }
 document.addEventListener("click",e=>{
@@ -684,8 +705,9 @@ document.addEventListener("click",e=>{
   e.preventDefault();openPost(decodeURIComponent(m[1]));
 });
 $("backBtn").onclick=()=>{
-  if(pushed>0){pushed--;history.back()}
-  else{try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}showHome()}
+  const d=depth();
+  if(d>0){pushed=0;history.go(-d)}   /* 一次退回時間軸，不管中間看了幾篇 */
+  else{pushed=0;try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}showHome()}
 };
 addEventListener("popstate",()=>{if(!(location.hash.startsWith("#p")&&location.hash!=="#photos")&&location.hash!=="#about"&&location.hash!=="#photos"&&location.hash!=="#music"&&pushed>0)pushed=0;route()});
 addEventListener("scroll",()=>{
