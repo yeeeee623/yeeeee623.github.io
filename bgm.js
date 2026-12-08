@@ -2,7 +2,10 @@
  * bgm.js : 網站背景音樂（無縫循環版）
  *
  * 用法：在每個頁面的 </body> 前加一行
- *   <script src="bgm.js" data-src="music/Yeves.wav" data-volume="0.4"></script>
+ *   <script src="/bgm.js" data-src="/music/Yeves.wav" data-volume="0.4"></script>
+ * 想在某個畫面自動靜音（例如音樂頁），加上 data-off-when="CSS 選擇器"：
+ *   <script src="/bgm.js" data-src="/music/Yeves.wav" data-off-when="#music.show"></script>
+ *   只要頁面上找得到符合的元素，背景音樂就會淡出暫停；離開後自動接著播。
  *
  * 為什麼不用 <audio loop>：
  *   <audio> 每次繞回開頭都要重新 seek，多數瀏覽器會有幾十毫秒的空白。
@@ -17,8 +20,9 @@
   'use strict';
 
   var script = document.currentScript;
-  var SRC = (script && script.dataset.src) || 'music/Yeves.wav';
+  var SRC = (script && script.dataset.src) || '/music/Yeves.wav';
   var VOLUME = parseFloat((script && script.dataset.volume) || '0.4');
+  var OFF_WHEN = (script && script.dataset.offWhen) || '';
   var FADE = 1.2;           // 淡入淡出秒數
   var KEY_ON = 'bgm-on';    // 記住訪客要不要聽（localStorage）
   var KEY_POS = 'bgm-pos';  // 換頁時接著播（sessionStorage）
@@ -33,7 +37,9 @@
   var ctx = null, gain = null, source = null;
   var bufferPromise = null, buffer = null;
   var t0 = 0;               // 這次開始播放時，對應到曲子 0 秒的 ctx 時間
-  var playing = false;
+  var wanted = false;       // 訪客想不想聽
+  var blocked = false;      // 目前是不是在「不放背景音樂」的畫面
+  var suspendTimer = null;
   var src = SRC;
 
   function ensureContext() {
@@ -55,8 +61,7 @@
       })
       .then(function (data) {
         return new Promise(function (resolve, reject) {
-          // 用 callback 形式，舊版 Safari 也能跑
-          ctx.decodeAudioData(data, resolve, reject);
+          ctx.decodeAudioData(data, resolve, reject);   // callback 形式，舊版 Safari 也能跑
         });
       })
       .then(function (decoded) { buffer = decoded; return decoded; })
@@ -77,9 +82,6 @@
     source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;          // 重點：整段 buffer 無縫循環
-    // 如果曲子前後有不想循環的段落，可以指定循環區間（秒）：
-    // source.loopStart = 0;
-    // source.loopEnd = buffer.duration;
     source.connect(gain);
     source.start(0, offset);
     t0 = ctx.currentTime - offset;
@@ -100,46 +102,56 @@
     g.linearRampToValueAtTime(target, now + FADE);
   }
 
-  function play() {
+  // 依照 wanted / blocked 決定要不要出聲
+  function sound() {
+    if (!wanted || blocked) return silence();
     ensureContext();
+    clearTimeout(suspendTimer);
     // resume 必須在使用者點擊的當下同步呼叫，手機才會放行
     var resumed = ctx.resume();
-    playing = true;
-    write('localStorage', KEY_ON, '1');
-    render();
     return Promise.all([resumed, load()]).then(function () {
-      if (!playing) return;
+      if (!wanted || blocked) return;
       startSource();
       rampTo(VOLUME);
     }).catch(function (err) {
-      playing = false;
-      render();
       console.warn(err);
     });
   }
 
-  function pause() {
-    playing = false;
-    write('localStorage', KEY_ON, '0');
-    render();
-    if (!ctx) return;
+  function silence() {
+    if (!ctx) return Promise.resolve();
     rampTo(0);
-    setTimeout(function () {
+    clearTimeout(suspendTimer);
+    suspendTimer = setTimeout(function () {
       // suspend 會凍結時間軸，下次 resume 從同一個位置接著播
-      if (!playing) ctx.suspend();
+      if (!wanted || blocked) ctx.suspend();
     }, FADE * 1000 + 50);
+    return Promise.resolve();
   }
 
-  function toggle() { return playing ? pause() : play(); }
+  function play() {
+    wanted = true;
+    write('localStorage', KEY_ON, '1');
+    render();
+    return sound();
+  }
 
-  // 換一首（例如測試頁用檔案選擇器）
+  function pause() {
+    wanted = false;
+    write('localStorage', KEY_ON, '0');
+    render();
+    return silence();
+  }
+
+  function toggle() { return wanted ? pause() : play(); }
+
   function setSource(newSrc) {
     stopSource();
     buffer = null;
     bufferPromise = null;
     src = newSrc;
     write('sessionStorage', KEY_POS, '0');
-    return playing ? play() : Promise.resolve();
+    return sound();
   }
 
   /* ---------- 浮動開關按鈕 ---------- */
@@ -157,9 +169,10 @@
     'padding:9px 14px 9px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.55);',
     'background:rgba(255,255,255,.28);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);',
     'box-shadow:0 6px 24px rgba(30,80,110,.18);color:#1f4e63;font:500 13px/1 system-ui,sans-serif;',
-    'cursor:pointer;transition:background .25s,transform .25s}',
+    'cursor:pointer;transition:background .25s,transform .25s,opacity .3s}',
     '.bgm-toggle:hover{background:rgba(255,255,255,.45);transform:translateY(-1px)}',
     '.bgm-toggle:focus-visible{outline:2px solid #4aa3c4;outline-offset:3px}',
+    '.bgm-toggle[hidden]{display:none}',
     '.bgm-bars{display:flex;align-items:flex-end;gap:2px;height:14px}',
     '.bgm-bars i{display:block;width:3px;height:4px;border-radius:2px;background:currentColor;opacity:.75}',
     '.bgm-toggle[aria-pressed="true"] .bgm-bars i{animation:bgm-wave 1.1s ease-in-out infinite}',
@@ -171,23 +184,37 @@
   ].join('');
 
   function render() {
-    btn.setAttribute('aria-pressed', playing ? 'true' : 'false');
-    btn.setAttribute('aria-label', playing ? '關閉背景音樂' : '開啟背景音樂');
-    btn.querySelector('.bgm-label').textContent = playing ? '音樂 開' : '音樂 關';
+    btn.hidden = blocked;
+    btn.setAttribute('aria-pressed', wanted ? 'true' : 'false');
+    btn.setAttribute('aria-label', wanted ? '關閉背景音樂' : '開啟背景音樂');
+    btn.querySelector('.bgm-label').textContent = wanted ? '音樂 開' : '音樂 關';
   }
 
   btn.addEventListener('click', toggle);
+
+  /* ---------- 不放背景音樂的畫面 ---------- */
+
+  function checkBlocked() {
+    var now = false;
+    if (OFF_WHEN) {
+      try { now = !!document.querySelector(OFF_WHEN); } catch (e) { now = false; }
+    }
+    if (now === blocked) return;
+    blocked = now;
+    render();
+    if (blocked) silence(); else if (wanted) sound();
+  }
 
   /* ---------- 自動播放規則 ----------
    * 瀏覽器不允許網頁一打開就出聲，必須等訪客第一次點擊或按鍵。
    * 預設：訪客沒關過音樂，就在第一次互動時開始播放；關過的話就記住不播。
    */
-  var wantOn = read('localStorage', KEY_ON) !== '0';
+  var prefOn = read('localStorage', KEY_ON) !== '0';
 
   function unlock(e) {
     if (btn.contains(e.target)) return;   // 點的是開關本身，交給 toggle 處理
     removeUnlock();
-    if (wantOn && !playing) play();
+    if (prefOn && !wanted) play();
   }
   function removeUnlock() {
     document.removeEventListener('pointerdown', unlock, true);
@@ -197,8 +224,16 @@
   function mount() {
     document.head.appendChild(css);
     document.body.appendChild(btn);
+    if (OFF_WHEN) {
+      new MutationObserver(checkBlocked).observe(document.body, {
+        attributes: true, attributeFilter: ['class', 'hidden', 'style'],
+        childList: true, subtree: true
+      });
+      window.addEventListener('hashchange', checkBlocked);
+      checkBlocked();
+    }
     render();
-    if (wantOn) {
+    if (prefOn) {
       load().catch(function (err) { console.warn(err); });  // 先下載解碼，點下去就能馬上響
       document.addEventListener('pointerdown', unlock, true);
       document.addEventListener('keydown', unlock, true);
