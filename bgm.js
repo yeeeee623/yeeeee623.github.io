@@ -1,5 +1,5 @@
 /*
- * bgm.js : 網站背景音樂（無縫循環版）
+ * bgm.js : 網站背景音樂（無縫循環版）＋ 網站須知入口
  *
  * 用法：在每個頁面的 </body> 前加一行
  *   <script src="/bgm.js" data-src="/music/Yeves.wav" data-loop-start="5.6" data-loop-end="135.7"></script>
@@ -10,7 +10,10 @@
  *   data-loop-start  循環從第幾秒接回去（秒）。第一次播放會從 0 秒開始，之後都在這段區間無縫循環
  *   data-loop-end    循環在第幾秒結束（秒），預設是整首
  *   data-off-when    CSS 選擇器。頁面上找得到符合的元素時（例如音樂頁），背景音樂自動淡出暫停
- *   data-gate="off"  不顯示「要帶著音樂逛嗎」的小視窗
+ *   data-entry="off" 這一頁不顯示網站須知（例如自己用的寫作後台）
+ *
+ * 網站須知：每次打開網站（同一個分頁裡的第一頁）會先出現，按下按鈕才進入網站。
+ * 按「打開聲音」的那一下同時也是瀏覽器要求的「使用者點擊」，所以音樂一定能播出來。
  *
  * 為什麼不用 <audio loop>：
  *   <audio> 每次繞回開頭都要重新 seek，多數瀏覽器會有幾十毫秒的空白。
@@ -20,10 +23,6 @@
  * 為什麼一定要 WAV：
  *   AAC / MP3 編碼時會在頭尾補上靜音樣本（encoder delay / padding），
  *   解碼後這段靜音會被當成音樂的一部分一起循環，就會聽到小斷點。WAV 沒有這個問題。
- *
- * 為什麼一打開不一定有聲音：
- *   瀏覽器規定網頁不能自己出聲，訪客要先點一下。這支程式會先試著直接播放；
- *   被瀏覽器擋下來時，才跳出一個小視窗請訪客點一下。
  */
 (function () {
   'use strict';
@@ -35,10 +34,11 @@
   var LOOP_START = parseFloat(data.loopStart || '0') || 0;
   var LOOP_END = parseFloat(data.loopEnd || '0') || 0;
   var OFF_WHEN = data.offWhen || '';
-  var GATE = data.gate !== 'off';
-  var FADE = 1.2;           // 淡入淡出秒數
-  var KEY_ON = 'bgm-on';    // 記住訪客要不要聽（localStorage）
-  var KEY_POS = 'bgm-pos';  // 換頁時接著播（sessionStorage）
+  var ENTRY = data.entry !== 'off';
+  var FADE = 1.2;                 // 淡入淡出秒數
+  var KEY_ON = 'bgm-on';          // 記住訪客要不要聽（localStorage）
+  var KEY_POS = 'bgm-pos';        // 換頁時接著播（sessionStorage）
+  var KEY_ENTERED = 'bgm-entered';// 這次打開網站是不是已經看過須知（sessionStorage）
 
   function read(storage, key) {
     try { return window[storage].getItem(key); } catch (e) { return null; }
@@ -156,7 +156,6 @@
   function play() {
     wanted = true;
     write('localStorage', KEY_ON, '1');
-    closeGate();
     removeUnlock();
     render();
     return sound();
@@ -165,7 +164,6 @@
   function pause() {
     wanted = false;
     write('localStorage', KEY_ON, '0');
-    closeGate();
     removeUnlock();
     render();
     return silence();
@@ -186,14 +184,15 @@
 
   var css = document.createElement('style');
   css.textContent = [
+    /* 右下角開關 */
     '.bgm-toggle{position:fixed;right:18px;bottom:18px;z-index:9999;display:flex;align-items:center;gap:8px;',
     'padding:9px 14px 9px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.55);',
     'background:rgba(255,255,255,.28);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);',
     'box-shadow:0 6px 24px rgba(30,80,110,.18);color:#1f4e63;font:500 13px/1 system-ui,sans-serif;',
     'cursor:pointer;transition:background .25s,transform .25s}',
     '.bgm-toggle:hover{background:rgba(255,255,255,.45);transform:translateY(-1px)}',
-    '.bgm-toggle:focus-visible,.bgm-gate button:focus-visible{outline:2px solid #4aa3c4;outline-offset:3px}',
-    '.bgm-toggle[hidden],.bgm-gate[hidden]{display:none}',
+    '.bgm-toggle:focus-visible,.bgm-entry button:focus-visible{outline:2px solid #4aa3c4;outline-offset:3px}',
+    '.bgm-toggle[hidden]{display:none}',
     '.bgm-bars{display:flex;align-items:flex-end;gap:2px;height:14px}',
     '.bgm-bars i{display:block;width:3px;height:4px;border-radius:2px;background:currentColor;opacity:.75}',
     '.bgm-toggle[aria-pressed="true"] .bgm-bars i{animation:bgm-wave 1.1s ease-in-out infinite}',
@@ -201,23 +200,49 @@
     '.bgm-bars i:nth-child(3){animation-delay:-.6s!important}',
     '.bgm-bars i:nth-child(4){animation-delay:-.9s!important}',
     '@keyframes bgm-wave{0%,100%{height:4px}50%{height:14px}}',
-    '.bgm-gate{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:24px;',
-    'background:rgba(214,238,247,.35);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:bgm-in .5s ease}',
-    '.bgm-card{max-width:320px;width:100%;text-align:center;padding:26px 22px 20px;border-radius:22px;',
-    'background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.7);box-shadow:0 14px 40px rgba(30,80,110,.2);',
-    'color:#1f4e63;font:15px/1.6 system-ui,sans-serif}',
-    '.bgm-card .bgm-wave{font-size:28px;line-height:1;margin-bottom:8px}',
-    '.bgm-card p{margin:0 0 18px}',
-    '.bgm-card small{display:block;opacity:.7;font-size:12.5px;margin-top:2px}',
-    '.bgm-card button{display:block;width:100%;border:0;border-radius:999px;padding:11px 14px;margin-top:8px;',
-    'font:500 14px/1 system-ui,sans-serif;cursor:pointer}',
-    '.bgm-yes{background:#3f8fae;color:#fff;box-shadow:0 6px 18px rgba(63,143,174,.35)}',
-    '.bgm-no{background:transparent;color:#1f4e63}',
-    '@keyframes bgm-in{from{opacity:0}to{opacity:1}}',
-    '@media (prefers-reduced-motion:reduce){.bgm-toggle[aria-pressed="true"] .bgm-bars i{animation:none;height:10px}.bgm-gate{animation:none}}'
+
+    /* 網站須知 */
+    'html.bgm-lock,html.bgm-lock body{overflow:hidden}',
+    '.bgm-entry{position:fixed;inset:0;z-index:10000;overflow-y:auto;display:flex;align-items:center;justify-content:center;',
+    'padding:28px 18px 120px;color:#1f4e63;font:15px/1.75 system-ui,"Noto Sans TC",sans-serif;',
+    'background:linear-gradient(180deg,#e9f6fb 0%,#cdebf4 45%,#a9d9e9 70%,#f3e7cf 100%);',
+    'transition:opacity .9s ease,visibility .9s}',
+    '.bgm-entry.bgm-leave{opacity:0;visibility:hidden}',
+    '.bgm-sun{position:absolute;top:9%;right:14%;width:70px;height:70px;border-radius:50%;',
+    'background:radial-gradient(circle,#fffbe9 0%,#fff3c4 45%,rgba(255,243,196,0) 72%);pointer-events:none}',
+    '.bgm-sea{position:absolute;left:0;right:0;bottom:0;height:120px;pointer-events:none;overflow:hidden}',
+    '.bgm-sea svg{position:absolute;bottom:0;left:0;width:200%;height:100%}',
+    '.bgm-sea .w1{animation:bgm-drift 14s linear infinite;opacity:.55}',
+    '.bgm-sea .w2{animation:bgm-drift 9s linear infinite reverse;opacity:.75}',
+    '.bgm-sea .w3{animation:bgm-drift 6s linear infinite;opacity:.95}',
+    '@keyframes bgm-drift{from{transform:translateX(0)}to{transform:translateX(-50%)}}',
+    '.bgm-card{position:relative;max-width:420px;width:100%;padding:30px 26px 24px;border-radius:24px;',
+    'background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.75);',
+    '-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 18px 50px rgba(30,80,110,.18);',
+    'animation:bgm-rise .9s ease both}',
+    '@keyframes bgm-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}',
+    '.bgm-card .bgm-kicker{margin:0;font-size:12.5px;letter-spacing:.18em;opacity:.65}',
+    '.bgm-card h2{margin:4px 0 16px;font:600 24px/1.35 "Noto Serif TC",serif;letter-spacing:.04em}',
+    '.bgm-card ul{list-style:none;margin:0 0 20px;padding:0}',
+    '.bgm-card li{position:relative;padding-left:22px;margin:0 0 10px}',
+    '.bgm-card li::before{content:"";position:absolute;left:4px;top:.72em;width:7px;height:7px;border-radius:50%;',
+    'background:#7cc0d6;box-shadow:0 0 0 3px rgba(124,192,214,.25)}',
+    '.bgm-sound{display:flex;gap:12px;align-items:flex-start;padding:14px 15px;margin:0 0 18px;border-radius:16px;',
+    'background:rgba(63,143,174,.1);border:1px solid rgba(63,143,174,.18)}',
+    '.bgm-sound span{font-size:22px;line-height:1.2}',
+    '.bgm-sound p{margin:0}',
+    '.bgm-sound b{font-weight:600}',
+    '.bgm-entry button{display:block;width:100%;border:0;border-radius:999px;padding:13px 16px;margin-top:8px;',
+    'font:500 15px/1 system-ui,"Noto Sans TC",sans-serif;cursor:pointer;transition:transform .2s,box-shadow .2s}',
+    '.bgm-go{background:#3f8fae;color:#fff;box-shadow:0 8px 22px rgba(63,143,174,.35)}',
+    '.bgm-go:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(63,143,174,.45)}',
+    '.bgm-quiet{background:transparent;color:#1f4e63;font-size:13.5px!important;opacity:.8}',
+    '.bgm-quiet:hover{opacity:1}',
+    '@media (prefers-reduced-motion:reduce){.bgm-toggle[aria-pressed="true"] .bgm-bars i,.bgm-sea svg,.bgm-card{animation:none}',
+    '.bgm-toggle[aria-pressed="true"] .bgm-bars i{height:10px}}'
   ].join('');
 
-  /* ---------- 浮動開關按鈕 ---------- */
+  /* ---------- 右下角開關 ---------- */
 
   var btn = document.createElement('button');
   btn.type = 'button';
@@ -228,36 +253,79 @@
   btn.addEventListener('click', toggle);
 
   function render() {
-    btn.hidden = blocked;
+    btn.hidden = blocked || entryOpen;
     btn.setAttribute('aria-pressed', wanted ? 'true' : 'false');
     btn.setAttribute('aria-label', wanted ? '關閉背景音樂' : '開啟背景音樂');
     btn.querySelector('.bgm-label').textContent = wanted ? '音樂 開' : '音樂 關';
   }
 
-  /* ---------- 「要帶著音樂逛嗎」小視窗 ---------- */
+  /* ---------- 網站須知 ---------- */
 
-  var gate = document.createElement('div');
-  gate.className = 'bgm-gate';
-  gate.hidden = true;
-  gate.setAttribute('role', 'dialog');
-  gate.setAttribute('aria-modal', 'true');
-  gate.setAttribute('aria-label', '背景音樂');
-  gate.innerHTML =
+  // 畫 2 倍寬、可以無限往左漂的浪（週期能整除 1440，平移一半剛好接上）
+  var WAVE = function (cls, color, y, amp, period) {
+    var d = 'M0 ' + y + ' Q' + (period / 4) + ' ' + (y - amp) + ' ' + (period / 2) + ' ' + y;
+    for (var x = period; x <= 2880; x += period / 2) d += ' T' + x + ' ' + y;
+    d += ' V120 H0Z';
+    return '<svg class="' + cls + '" viewBox="0 0 2880 120" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path fill="' + color + '" d="' + d + '"/></svg>';
+  };
+
+  var entry = document.createElement('div');
+  entry.className = 'bgm-entry';
+  entry.setAttribute('role', 'dialog');
+  entry.setAttribute('aria-modal', 'true');
+  entry.setAttribute('aria-labelledby', 'bgm-entry-title');
+  entry.innerHTML =
+    '<div class="bgm-sun" aria-hidden="true"></div>' +
     '<div class="bgm-card">' +
-    '<div class="bgm-wave" aria-hidden="true">🌊</div>' +
-    '<p>要帶著音樂逛逛嗎？<small>背景音樂是我做的《Yeves》</small></p>' +
-    '<button type="button" class="bgm-yes">🎵 帶著音樂</button>' +
-    '<button type="button" class="bgm-no">安靜地逛</button>' +
+      '<p class="bgm-kicker">網站須知</p>' +
+      '<h2 id="bgm-entry-title">歡迎來到 Yeeeee的小角落</h2>' +
+      '<ul>' +
+        '<li>這裡收著我的詩、歌、信、小牢騷和年度報告，都是很真實的心情，請溫柔地讀。</li>' +
+        '<li>每一篇文章都是樹上的一片葉子，往下滑，就能從第一篇慢慢看起。</li>' +
+        '<li>文字、照片和音樂都是我的。想分享的話，歡迎直接分享網址；轉貼內容之前，請先問過我。</li>' +
+      '</ul>' +
+      '<div class="bgm-sound">' +
+        '<span aria-hidden="true">🌊</span>' +
+        '<p><b>請打開聲音。</b>背景是我做的《Yeves》，是花蓮的海浪聲。戴上耳機會更像坐在海邊。</p>' +
+      '</div>' +
+      '<button type="button" class="bgm-go">🔊 打開聲音，走進小角落</button>' +
+      '<button type="button" class="bgm-quiet">先安靜地看</button>' +
+    '</div>' +
+    '<div class="bgm-sea" aria-hidden="true">' +
+      WAVE('w1', '#8fcbe0', 62, 18, 720) +
+      WAVE('w2', '#bfe3ef', 82, 12, 480) +
+      WAVE('w3', '#f6ecd8', 102, 8, 360) +
     '</div>';
-  gate.querySelector('.bgm-yes').addEventListener('click', play);
-  gate.querySelector('.bgm-no').addEventListener('click', pause);
 
-  function openGate() {
-    if (!GATE || wanted || blocked) return;
-    gate.hidden = false;
-    gate.querySelector('.bgm-yes').focus();
+  var entryOpen = false;
+
+  function openEntry() {
+    entryOpen = true;
+    document.documentElement.classList.add('bgm-lock');
+    document.body.appendChild(entry);
+    render();
+    setTimeout(function () { entry.querySelector('.bgm-go').focus(); }, 50);
   }
-  function closeGate() { gate.hidden = true; }
+
+  function closeEntry() {
+    if (!entryOpen) return;
+    entryOpen = false;
+    write('sessionStorage', KEY_ENTERED, '1');
+    document.documentElement.classList.remove('bgm-lock');
+    entry.classList.add('bgm-leave');
+    setTimeout(function () { if (entry.parentNode) entry.parentNode.removeChild(entry); }, 950);
+    render();
+  }
+
+  entry.querySelector('.bgm-go').addEventListener('click', function () {
+    play();          // 這一下點擊就是瀏覽器要的「使用者互動」
+    closeEntry();
+  });
+  entry.querySelector('.bgm-quiet').addEventListener('click', function () {
+    pause();
+    closeEntry();
+  });
 
   /* ---------- 不放背景音樂的畫面 ---------- */
 
@@ -268,20 +336,18 @@
     }
     if (now === blocked) return;
     blocked = now;
-    if (blocked) closeGate();
     render();
     if (blocked) silence(); else if (wanted) sound();
   }
 
-  /* ---------- 自動播放 ----------
-   * 1. 訪客關過音樂：什麼都不做，只顯示開關。
-   * 2. 先試著直接播放。瀏覽器允許的話（例如同一個網站裡換頁），馬上就有聲音。
-   * 3. 被擋下來的話：跳出小視窗；同時訪客在頁面任何地方點一下也會開始播放。
+  /* ---------- 看過須知之後的自動播放 ----------
+   * 同一次瀏覽裡換頁時，先試著直接接著播；
+   * 瀏覽器不讓的話（少數手機瀏覽器每頁都要點一次），就等訪客在頁面上點一下。
    */
   var prefOn = read('localStorage', KEY_ON) !== '0';
 
   function unlock(e) {
-    if (btn.contains(e.target) || gate.contains(e.target)) return;
+    if (btn.contains(e.target)) return;
     if (prefOn && !wanted) play();
   }
   function removeUnlock() {
@@ -291,24 +357,25 @@
 
   function tryAutoplay() {
     ensureContext();
-    load().catch(function (err) { console.warn(err); });  // 先下載解碼
-    var resumed;
-    try { resumed = ctx.resume(); } catch (e) { resumed = Promise.resolve(); }
+    load().catch(function (err) { console.warn(err); });
     var decided = false;
     function decide() {
       if (decided || wanted) return;
       decided = true;
       if (ctx.state === 'running') play();
-      else openGate();
     }
+    var resumed;
+    try { resumed = ctx.resume(); } catch (e) { resumed = null; }
     Promise.resolve(resumed).then(decide, decide);
-    setTimeout(decide, 600);   // 有些瀏覽器的 resume 被擋時不會回應
+    setTimeout(decide, 600);
   }
 
+  var mounted = false;
   function mount() {
+    if (mounted) return;
+    mounted = true;
     document.head.appendChild(css);
     document.body.appendChild(btn);
-    document.body.appendChild(gate);
     if (OFF_WHEN) {
       new MutationObserver(checkBlocked).observe(document.body, {
         attributes: true, attributeFilter: ['class', 'hidden', 'style'],
@@ -317,12 +384,16 @@
       window.addEventListener('hashchange', checkBlocked);
       checkBlocked();
     }
-    render();
-    if (prefOn) {
+    if (ENTRY && read('sessionStorage', KEY_ENTERED) !== '1') {
+      openEntry();
+      ensureContext();
+      load().catch(function (err) { console.warn(err); });   // 看須知的時候先下載音樂
+    } else if (prefOn) {
       document.addEventListener('pointerdown', unlock, true);
       document.addEventListener('keydown', unlock, true);
       tryAutoplay();
     }
+    render();
   }
 
   // 換頁前記下播到哪，下一頁接著播
@@ -330,17 +401,16 @@
     if (buffer && source) write('sessionStorage', KEY_POS, String(position()));
   });
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mount);
-  } else {
-    mount();
-  }
+  // script 放在 </body> 前，body 已經存在，立刻蓋上須知，避免先閃過網站內容
+  if (document.body) mount();
+  else document.addEventListener('DOMContentLoaded', mount);
 
   window.BGM = {
     play: play, pause: pause, toggle: toggle, setSource: setSource,
+    showEntry: function () { if (!entryOpen) { entry.classList.remove('bgm-leave'); openEntry(); } },
     state: function () {
       return { context: ctx && ctx.state, loaded: !!buffer, wanted: wanted, blocked: blocked,
-               position: position(), gain: gain && gain.gain.value };
+               entry: entryOpen, position: position(), gain: gain && gain.gain.value };
     }
   };
 })();
