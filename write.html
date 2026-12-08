@@ -132,6 +132,18 @@ textarea{min-height:46vh;resize:vertical;font-family:"Noto Serif TC",serif;line-
       <button class="btn" id="saveAbout">儲存「關於我」</button>
     </div>
 
+    <div class="card">
+    <h2>網站須知</h2>
+    <p style="margin:-4px 0 12px;color:var(--soft);font-size:13px">每次有人打開網站，會先看到這段說明。</p>
+    <label for="nTitle">標題</label>
+    <input id="nTitle" placeholder="歡迎來到 Yeeeee的小角落">
+    <label for="nItems">須知內容（一行是一點）</label>
+    <textarea id="nItems" style="min-height:22vh" placeholder="載入中…"></textarea>
+    <label for="nSound">聲音提醒（第一句會變粗體）</label>
+    <textarea id="nSound" style="min-height:10vh" placeholder="請打開聲音。…"></textarea>
+    <button class="btn" id="saveNotice">儲存「網站須知」</button>
+    </div>
+
     <div class="foot"><button id="logout">清除這支手機上的金鑰</button></div>
   </div>
 </div>
@@ -375,6 +387,31 @@ $("saveAbout").onclick=async()=>{
   finally{b.disabled=false;b.textContent="儲存「關於我」"}
 };
 
+/* ----- 網站須知（notice.json）----- */
+const NOTICE_API=`https://api.github.com/repos/${OWNER}/${REPO}/contents/notice.json`;
+const NOTICE_DEFAULT={title:"歡迎來到 Yeeeee的小角落",items:["這裡收著我的詩、歌、信、小牢騷和年度報告，都是很真實的心情，請溫柔地讀。","每一篇文章都是樹上的一片葉子，往下滑，就能從第一篇慢慢看起。","文字、照片和音樂都是我的。轉貼或分享內容之前，請都先問過我；也歡迎有任何想知道的內容，直接問我。"],sound:"請打開聲音。背景是我做的《Yeves》，是花蓮的海浪聲。戴上耳機會更像坐在海邊。"};
+async function loadNotice(){
+const r=await fetch(NOTICE_API+"?ref="+BRANCH,{headers:headers(),cache:"no-store"});
+if(r.status===404)return {data:NOTICE_DEFAULT,sha:undefined};
+if(!r.ok)throw {status:r.status};
+const j=await r.json();let d={};try{d=JSON.parse(b64dec(j.content))}catch(e){}
+return {data:{...NOTICE_DEFAULT,...d},sha:j.sha};
+}
+function fillNoticeForm(d){$("nTitle").value=d.title||"";$("nItems").value=(d.items||[]).join("\n");$("nSound").value=d.sound||""}
+$("saveNotice").onclick=async()=>{
+const b=$("saveNotice");if(b.disabled)return;b.disabled=true;b.textContent="上傳中…";
+try{
+const cur=await loadNotice();
+const data={title:$("nTitle").value.trim(),items:$("nItems").value.split("\n").map(s=>s.trim()).filter(Boolean),sound:$("nSound").value.trim()};
+const body={message:"修改網站須知",content:b64enc(JSON.stringify(data,null,2)+"\n"),branch:BRANCH};
+if(cur.sha)body.sha=cur.sha;
+const r=await fetch(NOTICE_API,{method:"PUT",headers:headers(true),body:JSON.stringify(body)});
+if(!r.ok)throw {status:r.status};
+toast("「網站須知」已儲存，網站約 1 分鐘後更新",3200);
+}catch(e){toast(errMsg(e&&e.status),4000)}
+finally{b.disabled=false;b.textContent="儲存「網站須知」"}
+};
+
 /* ----- 啟動 ----- */
 async function start(){
   $("setup").hidden=true;$("app").hidden=false;
@@ -382,7 +419,8 @@ async function start(){
   if(d){fillForm(d);cat=CATS.includes(d.category)?d.category:CATS[0];renderCats();if(d.editId)setEditing({id:d.editId,title:d.title});$("draftNote").textContent="已載入上次的草稿"}
   else fillForm({date:today()});
   loadAbout().then(a=>{$("about").value=a.content;$("caption").value=a.data.caption!==undefined?a.data.caption:"2024/1/29 於實驗室"}).catch(()=>{$("about").value=ABOUT_DEFAULT});
-  try{const r=await load();posts=r.posts;renderList()}
+  loadNotice().then(n=>fillNoticeForm(n.data)).catch(()=>fillNoticeForm(NOTICE_DEFAULT));
+try{const r=await load();posts=r.posts;renderList()}
   catch(e){$("list").innerHTML='<div class="empty"></div>';$("list").firstChild.textContent=e&&e.status==="JSON"?"posts.json 格式壞掉了":errMsg(e&&e.status)}
 }
 $("saveToken").onclick=()=>{

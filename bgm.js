@@ -279,15 +279,11 @@
     '<div class="bgm-sun" aria-hidden="true"></div>' +
     '<div class="bgm-card">' +
       '<p class="bgm-kicker">網站須知</p>' +
-      '<h2 id="bgm-entry-title">歡迎來到 Yeeeee的小角落</h2>' +
-      '<ul>' +
-        '<li>這裡收著我的詩、歌、信、小牢騷和年度報告，都是很真實的心情，請溫柔地讀。</li>' +
-        '<li>每一篇文章都是樹上的一片葉子，往下滑，就能從第一篇慢慢看起。</li>' +
-        '<li>文字、照片和音樂都是我的。想分享的話，歡迎直接分享網址；轉貼內容之前，請先問過我。</li>' +
-      '</ul>' +
+      '<h2 id="bgm-entry-title"></h2>' +
+      '<ul></ul>' +
       '<div class="bgm-sound">' +
         '<span aria-hidden="true">🌊</span>' +
-        '<p><b>請打開聲音。</b>背景是我做的《Yeves》，是花蓮的海浪聲。戴上耳機會更像坐在海邊。</p>' +
+        '<p></p>' +
       '</div>' +
       '<button type="button" class="bgm-go">🔊 打開聲音，走進小角落</button>' +
       '<button type="button" class="bgm-quiet">先安靜地看</button>' +
@@ -298,11 +294,73 @@
       WAVE('w3', '#f6ecd8', 102, 8, 360) +
     '</div>';
 
+  /* 須知的文字放在網站根目錄的 notice.json，可以在寫作後台修改。
+   * 讀不到檔案時，用下面這份預設文字。 */
+  var NOTICE_DEFAULT = {
+    title: '歡迎來到 Yeeeee的小角落',
+    items: [
+      '這裡收著我的詩、歌、信、小牢騷和年度報告，都是很真實的心情，請溫柔地讀。',
+      '每一篇文章都是樹上的一片葉子，往下滑，就能從第一篇慢慢看起。',
+      '文字、照片和音樂都是我的。轉貼或分享內容之前，請都先問過我；也歡迎有任何想知道的內容，直接問我。'
+    ],
+    sound: '請打開聲音。背景是我做的《Yeves》，是花蓮的海浪聲。戴上耳機會更像坐在海邊。'
+  };
+
+  function fillNotice(n) {
+    var title = (n && typeof n.title === 'string' && n.title.trim()) || NOTICE_DEFAULT.title;
+    var items = (n && Array.isArray(n.items) ? n.items : NOTICE_DEFAULT.items)
+      .map(function (s) { return String(s).trim(); })
+      .filter(Boolean);
+    var soundText = (n && typeof n.sound === 'string') ? n.sound.trim() : NOTICE_DEFAULT.sound;
+
+    entry.querySelector('h2').textContent = title;
+    var ul = entry.querySelector('ul');
+    ul.textContent = '';
+    items.forEach(function (s) {
+      var li = document.createElement('li');
+      li.textContent = s;
+      ul.appendChild(li);
+    });
+    ul.hidden = items.length === 0;
+
+    // 聲音提醒：第一句（到第一個「。」）用粗體
+    var box = entry.querySelector('.bgm-sound');
+    var p = box.querySelector('p');
+    p.textContent = '';
+    var cut = soundText.indexOf('。');
+    if (cut > 0 && cut < 30) {
+      var b = document.createElement('b');
+      b.textContent = soundText.slice(0, cut + 1);
+      p.appendChild(b);
+      p.appendChild(document.createTextNode(soundText.slice(cut + 1)));
+    } else {
+      p.textContent = soundText;
+    }
+    box.hidden = !soundText;
+  }
+
+  function loadNotice() {
+    var card = entry.querySelector('.bgm-card');
+    card.style.visibility = 'hidden';   // 等文字到了再顯示，避免先閃過舊版
+    var shown = false;
+    function show(n) {
+      if (shown) return;
+      shown = true;
+      fillNotice(n);
+      card.style.visibility = '';
+    }
+    fetch('/notice.json', { cache: 'no-cache' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(show, function () { show(null); });
+    setTimeout(function () { show(null); }, 1500);  // 網路太慢就先用預設文字
+  }
+
   var entryOpen = false;
 
   function openEntry() {
     entryOpen = true;
     document.documentElement.classList.add('bgm-lock');
+    loadNotice();
     document.body.appendChild(entry);
     render();
     setTimeout(function () { entry.querySelector('.bgm-go').focus(); }, 50);
